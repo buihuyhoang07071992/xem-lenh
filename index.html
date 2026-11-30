@@ -35,6 +35,9 @@
   canvas { width:100%; display:block; border-radius:10px; background:var(--o); touch-action:pan-y; }
   .kieu { margin-top:14px; } .kieu h3 { margin:0 0 6px; font-size:13px; color:var(--mo); font-weight:600; }
   .ghichu { font-size:11px; color:var(--mo); margin-top:16px; line-height:1.5; }
+  .chuyen { display:flex; background:var(--o); border-radius:10px; padding:3px; margin-top:10px; }
+  .chuyen button { flex:1; border:0; background:transparent; color:var(--mo); font-size:14px; font-weight:600; padding:7px; border-radius:8px; }
+  .chuyen button.dang { background:var(--nen); color:var(--chu); box-shadow:0 1px 3px rgba(0,0,0,.15); }
   .loi { background:var(--donhat); color:var(--dodam); padding:12px; border-radius:10px; margin-top:20px; }
   /* bảng cài đặt */
   .mo { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:flex-end; z-index:9; }
@@ -52,6 +55,9 @@
   <div class="dau">
     <div><span class="the" id="theChieu">—</span> <span class="ten" id="ten">Lệnh</span></div>
     <button class="nutcd" id="nutCd">⚙︎ Kiểu xem</button>
+  </div>
+  <div class="chuyen" id="chuyen" style="display:none">
+    <button data-s="mexc">MEXC</button><button data-s="lighter">Lighter</button>
   </div>
   <div class="song" id="song"><span class="cham"></span><span id="songChu">đang nối giá MEXC…</span></div>
   <div class="hang">
@@ -78,21 +84,33 @@
 const TG = window.Telegram && Telegram.WebApp;
 if (TG) { TG.ready(); TG.expand(); }
 
-// ---------- đọc lệnh từ đường dẫn (#c=ban&v=3665.5&sl=3677&tp=&kl=0.0818&id=5&tt=cho_khop&kho=1&t=epoch) ----------
+// ---------- đọc lệnh từ đường dẫn ----------
+// MEXC: #c=ban&v=3665.5&sl=3677&tp=&kl=0.0818&tt=chay&tv=epoch  ·  Lighter (thêm): &lv=3660.95&lsl=3672.45&ltp=&lkl=0.0614&ltt=chay&ltv=epoch
 const q = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
-const L = {
-  id: q.id || "", ten: q.ten || "", mua: (q.c || "").startsWith("mua"),
-  vao: parseFloat(q.v), sl: parseFloat(q.sl), tp: parseFloat(q.tp), kl: parseFloat(q.kl) || 0,
-  tt: q.tt || "cho_khop", kho: q.kho === "1", t: parseInt(q.t) || 0, tvao: parseInt(q.tv) || 0,
+const so_ = x => parseFloat(String(x ?? "").replace(",", "."));
+const LS = {
+  mexc:    { vao: so_(q.v),  sl: so_(q.sl),  tp: so_(q.tp),  kl: so_(q.kl) || 0,  tt: q.tt || "cho_khop",  tvao: parseInt(q.tv) || 0,  phi: 0.0002, kho: q.kho === "1" },
+  lighter: { vao: so_(q.lv), sl: so_(q.lsl), tp: so_(q.ltp), kl: so_(q.lkl) || 0, tt: q.ltt || "cho_khop", tvao: parseInt(q.ltv) || 0, phi: 0, kho: q.lkho !== "0" },
 };
-const hopLe = isFinite(L.vao) && isFinite(L.sl) && L.vao !== L.sl;
-const tpGia = !isFinite(L.tp);                                    // nhóm hay không cho TP → lấy mốc 2R để vẽ
-if (tpGia && hopLe) L.tp = L.vao + (L.vao - L.sl) * 2;
+const coSan = k => isFinite(LS[k].vao) && isFinite(LS[k].sl) && LS[k].vao !== LS[k].sl;
+const L = { id: q.id || "", ten: q.ten || "", mua: (q.c || "").startsWith("mua"), kho: q.kho === "1", t: parseInt(q.t) || 0 };
+let san = q.san === "lighter" && coSan("lighter") ? "lighter" : (coSan("mexc") ? "mexc" : "lighter");
+let tpGia = false, PHI_RA = 0.0002;
+function chonSan(k) {
+  san = k; const x = LS[k];
+  Object.assign(L, { vao: x.vao, sl: x.sl, tp: x.tp, kl: x.kl, tt: x.tt, tvao: x.tvao, kho: x.kho });
+  const el = document.getElementById("ten"); if (el) el.textContent = (L.ten || ("#" + L.id)) + (L.kho ? " · khô" : " · thật");
+  PHI_RA = x.phi;
+  tpGia = !isFinite(x.tp);                                       // nhóm hay không cho TP → lấy mốc 2R để vẽ
+  if (tpGia) L.tp = L.vao + (L.vao - L.sl) * 2;
+}
+const hopLe = coSan("mexc") || coSan("lighter");
+if (hopLe) chonSan(san);
 const huong = L.mua ? 1 : -1;
-const PHI_RA = 0.0002;
 
 const $ = id => document.getElementById(id);
 const so = (x, k = 2) => isFinite(x) ? x.toFixed(k).replace(".", ",") : "—";
+const sg = x => so(x, Math.abs(x * 10 - Math.round(x * 10)) > 1e-6 ? 2 : 1);   // giá: 1 số lẻ, đủ 2 khi cần (Lighter 3672,45)
 const dau = x => (x >= 0 ? "+" : "−") + so(Math.abs(x));
 const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
@@ -133,43 +151,44 @@ function dungKieu() {
   ve(true);
 }
 
-// ---------- dữ liệu giá ----------
-let giaMoi = NaN, giaHien = NaN, giaTruoc = NaN, tMoi = 0, nguon = "";
-let lech = 0;                    // MEXC − Binance, để dời nến lịch sử về thang MEXC
-const nen = [];                  // {t (giây, đầu phút), o,h,l,c} theo thang MEXC
-let binanceCuoi = NaN;
+// ---------- dữ liệu giá (mỗi sàn một sổ riêng) ----------
+const moiSan = () => ({ gia: NaN, truoc: NaN, hien: NaN, t: 0, nen: [], lech: 0, daDoi: false, nguon: "" });
+const SAN = { mexc: moiSan(), lighter: moiSan() };
+const S = () => SAN[san];
+let goc = [];                    // nến Binance gốc (chưa dời), dùng chung cho cả hai sàn
+const TEN_SAN = { mexc: "MEXC", lighter: "Lighter" };
 
-function nhanGia(p, tu) {
-  if (!isFinite(p)) return;
-  if (tu === "mexc" && isFinite(binanceCuoi) && nen.length && !nen.daDoi) { lech = p - binanceCuoi; nen.forEach(n => { n.o += lech; n.h += lech; n.l += lech; n.c += lech; }); nen.daDoi = true; }
-  giaTruoc = giaMoi; giaMoi = p; tMoi = Date.now(); nguon = tu;
-  if (!isFinite(giaHien)) giaHien = p;
-  const phut = Math.floor(Date.now() / 60000) * 60;
-  const cuoi = nen[nen.length - 1];
-  if (cuoi && cuoi.t === phut) { cuoi.h = Math.max(cuoi.h, p); cuoi.l = Math.min(cuoi.l, p); cuoi.c = p; }
-  else { nen.push({ t: phut, o: cuoi ? cuoi.c : p, h: p, l: p, c: p }); if (nen.length > 1500) nen.shift(); }
-  capNhatChu();
+function doiNen(x) {             // dời nến Binance về thang của sàn x theo giá sàn x lúc này
+  if (!goc.length || !isFinite(x.gia)) return;
+  x.lech = x.gia - goc[goc.length - 1].c;
+  const cu = x.nen.filter(n => n.t > goc[goc.length - 1].t);
+  x.nen = goc.map(n => ({ t: n.t, o: n.o + x.lech, h: n.h + x.lech, l: n.l + x.lech, c: n.c + x.lech })).concat(cu);
+  x.daDoi = true;
 }
-
+function nhanGia(p, nguon, k) {
+  if (!isFinite(p)) return;
+  const x = SAN[k];
+  x.truoc = x.gia; x.gia = p; x.t = Date.now(); x.nguon = nguon;
+  if (!isFinite(x.hien)) x.hien = p;
+  if (!x.daDoi) doiNen(x);
+  const phut = Math.floor(Date.now() / 60000) * 60, cuoi = x.nen[x.nen.length - 1];
+  if (cuoi && cuoi.t === phut) { cuoi.h = Math.max(cuoi.h, p); cuoi.l = Math.min(cuoi.l, p); cuoi.c = p; }
+  else { x.nen.push({ t: phut, o: cuoi ? cuoi.c : p, h: p, l: p, c: p }); if (x.nen.length > 1500) x.nen.shift(); }
+  if (k === san) capNhatChu();
+}
 async function napLichSu() {
-  const tu = Math.max((L.tvao || L.t || 0), Math.floor(Date.now() / 1000) - 6 * 3600) - 15 * 60;
-  const batDau = Math.max(tu, Math.floor(Date.now() / 1000) - 24 * 3600);
+  const moc = Math.max(...["mexc", "lighter"].map(k => LS[k].tvao || 0), L.t || 0) || Math.floor(Date.now() / 1000);
+  const batDau = Math.max(Math.min(moc, Math.floor(Date.now() / 1000) - 3600) - 15 * 60, Math.floor(Date.now() / 1000) - 24 * 3600);
   try {
-    const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval=1m&startTime=${batDau * 1000}&limit=1500`);
-    const d = await r.json();
-    const ds = d.map(k => ({ t: k[0] / 1000, o: +k[1], h: +k[2], l: +k[3], c: +k[4] }));
-    binanceCuoi = ds.length ? ds[ds.length - 1].c : NaN;
-    const daCo = nen.splice(0);
-    ds.forEach(n => nen.push(n));
-    if (isFinite(giaMoi)) { lech = giaMoi - binanceCuoi; nen.forEach(n => { n.o += lech; n.h += lech; n.l += lech; n.c += lech; }); nen.daDoi = true; }
-    daCo.forEach(n => { const c = nen[nen.length - 1]; if (c && c.t === n.t) { c.h = Math.max(c.h, n.h); c.l = Math.min(c.l, n.l); c.c = n.c; } else if (!c || n.t > c.t) nen.push(n); });
-    ve(true);
+    const d = await (await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval=1m&startTime=${batDau * 1000}&limit=1500`)).json();
+    goc = d.map(k => ({ t: k[0] / 1000, o: +k[1], h: +k[2], l: +k[3], c: +k[4] }));
+    Object.values(SAN).forEach(x => { x.daDoi = false; doiNen(x); });
   } catch (e) { /* không có lịch sử thì vẽ từ lúc mở trang */ }
 }
 
-let ws, wsDung = false, hongMexc = 0;
+let hongMexc = 0;
 function noiMexc() {
-  try { ws = new WebSocket("wss://contract.mexc.com/edge"); } catch (e) { return noiDuPhong(); }
+  let ws; try { ws = new WebSocket("wss://contract.mexc.com/edge"); } catch (e) { return noiDuPhong(); }
   let ping;
   ws.onopen = () => {
     ws.send(JSON.stringify({ method: "sub.deal", param: { symbol: "XAU_USDT" } }));
@@ -178,16 +197,32 @@ function noiMexc() {
   };
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (m.channel === "push.deal" && m.data) { const ds = Array.isArray(m.data) ? m.data : [m.data]; ds.forEach(x => nhanGia(+x.p, "mexc")); }
-    else if (m.channel === "push.ticker" && m.data) nhanGia(+m.data.lastPrice, "mexc");
+    if (m.channel === "push.deal" && m.data) (Array.isArray(m.data) ? m.data : [m.data]).forEach(x => nhanGia(+x.p, "mexc", "mexc"));
+    else if (m.channel === "push.ticker" && m.data) nhanGia(+m.data.lastPrice, "mexc", "mexc");
   };
-  ws.onclose = () => { clearInterval(ping); if (wsDung) return; hongMexc++; if (hongMexc >= 3) noiDuPhong(); else setTimeout(noiMexc, 1500); };
+  ws.onclose = () => { clearInterval(ping); hongMexc++; if (hongMexc >= 3) noiDuPhong(); else setTimeout(noiMexc, 1500); };
   ws.onerror = () => { try { ws.close(); } catch (e) {} };
 }
 function noiDuPhong() {                    // MEXC không cho nối từ trang này → giá Binance + lệch đã đo
   const b = new WebSocket("wss://fstream.binance.com/ws/xauusdt@aggTrade");
-  b.onmessage = ev => { const m = JSON.parse(ev.data); nhanGia(+m.p + lech, "binance"); };
+  b.onmessage = ev => { const m = JSON.parse(ev.data); nhanGia(+m.p + SAN.mexc.lech, "binance", "mexc"); };
   b.onclose = () => setTimeout(noiDuPhong, 2000);
+}
+function noiLighter() {                    // sổ lệnh cặp vàng số 92 trên Lighter; giá = giữa mua tốt nhất và bán tốt nhất
+  const mua = new Map(), ban = new Map();
+  let ws; try { ws = new WebSocket("wss://mainnet.zklighter.elliot.ai/stream"); } catch (e) { return setTimeout(noiLighter, 3000); }
+  const nap = (ob, moi) => {
+    if (moi) { mua.clear(); ban.clear(); }
+    [["bids", mua], ["asks", ban]].forEach(([b, d]) => (ob[b] || []).forEach(o => { const g = +o.price, k = +o.size; if (k === 0) d.delete(g); else d.set(g, k); }));
+    if (mua.size && ban.size) nhanGia((Math.max(...mua.keys()) + Math.min(...ban.keys())) / 2, "lighter", "lighter");
+  };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.type === "connected") ws.send(JSON.stringify({ type: "subscribe", channel: "order_book/92" }));
+    else if (m.type === "subscribed/order_book" || m.type === "update/order_book") nap(m.order_book || {}, m.type.startsWith("subscribed"));
+  };
+  ws.onclose = () => setTimeout(noiLighter, 2000);
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
 }
 
 // ---------- số và trạng thái ----------
@@ -203,15 +238,15 @@ function tinh(p) {
   };
 }
 function capNhatChu() {
-  const p = giaMoi; if (!isFinite(p)) return;
+  const p = S().gia; if (!isFinite(p)) return;
   const s = tinh(p), dangChay = L.tt === "chay";
-  const len = isFinite(giaTruoc) && p > giaTruoc, xuong = isFinite(giaTruoc) && p < giaTruoc;
+  const len = isFinite(S().truoc) && p > S().truoc, xuong = isFinite(S().truoc) && p < S().truoc;
   $("gia").textContent = so(p);
   $("gia").style.color = len ? cssv("--xanh") : xuong ? cssv("--do") : cssv("--chu");
-  $("giaPhu").textContent = `giá ${nguon === "mexc" ? "MEXC" : "Binance (đã dời theo MEXC)"} · ${new Date().toLocaleTimeString("vi-VN")}`;
+  $("giaPhu").textContent = `giá ${TEN_SAN[san] + (S().nguon === "binance" ? " (dự phòng Binance)" : "")} · ${new Date().toLocaleTimeString("vi-VN")}`;
   if (dangChay) {
     $("lai").textContent = dau(s.laiTho - s.phi); $("lai").style.color = s.laiTho - s.phi >= 0 ? cssv("--xanh") : cssv("--do");
-    $("laiPhu").textContent = "USDT sau phí đóng";
+    $("laiPhu").textContent = PHI_RA ? "USDT sau phí đóng" : "USDT (Lighter không phí)";
   } else { $("lai").textContent = "—"; $("lai").style.color = cssv("--mo"); $("laiPhu").textContent = "chưa vào lệnh"; }
   const tt = $("tt");
   if (L.tt === "chay") {
@@ -220,14 +255,14 @@ function capNhatChu() {
     const lo = (p - L.vao) * huong < 0;
     tt.style.background = cssv(gan || lo ? "--donhat" : "--xanhnhat"); tt.style.color = cssv(gan || lo ? "--dodam" : "--xanh");
   } else if (L.tt === "cho_khop" || L.tt === "hoi_vao") {
-    tt.textContent = `⏳ ${L.tt === "hoi_vao" ? "CHỜ ANH TRẢ LỜI" : "CHỜ KHỚP"} · vào ${so(L.vao, 1)} · còn cách ${so(Math.abs(s.cachVao), 1)} ${s.cachVao > 0 ? "↑" : "↓"}`;
+    tt.textContent = `⏳ ${L.tt === "hoi_vao" ? "CHỜ ANH TRẢ LỜI" : "CHỜ KHỚP"} · vào ${sg(L.vao)} · còn cách ${so(Math.abs(s.cachVao), 1)} ${s.cachVao > 0 ? "↑" : "↓"}`;
     tt.style.background = cssv("--lamnhat"); tt.style.color = cssv("--lam");
   } else { tt.textContent = "Lệnh đã xong · " + L.tt; tt.style.background = cssv("--o"); tt.style.color = cssv("--mo"); }
   $("oTp").textContent = dau(s.tpLai); $("oSl").textContent = dau(s.slLo);
   $("oTpTen").textContent = tpGia ? "Tới mốc 2R được" : "Chạm TP được";
-  $("song").className = "song"; $("songChu").textContent = "TRỰC TIẾP · " + (nguon === "mexc" ? "MEXC" : "Binance dự phòng");
+  $("song").className = "song"; $("songChu").textContent = "TRỰC TIẾP · " + TEN_SAN[san] + (S().nguon === "binance" ? " (dự phòng Binance)" : "");
 }
-setInterval(() => { if (tMoi && Date.now() - tMoi > 8000) { $("song").className = "song mat"; $("songChu").textContent = "mất giá " + Math.round((Date.now() - tMoi) / 1000) + " giây — đang nối lại"; } }, 1000);
+setInterval(() => { if (S().t && Date.now() - S().t > 8000) { $("song").className = "song mat"; $("songChu").textContent = "mất giá " + Math.round((Date.now() - S().t) / 1000) + " giây — đang nối lại"; } }, 1000);
 
 // ---------- vẽ ----------
 function chuanCanvas(cv) {
@@ -245,8 +280,8 @@ function duongNgang(c, w, y, mau, chu, net) {
 function veA() {
   const cv = $("cvA"); if (!cv) return; const [c, w, h] = chuanCanvas(cv);
   c.clearRect(0, 0, w, h);
-  const soNen = Math.max(20, Math.floor((w - 70) / 9)), ds = nen.slice(-soNen); if (!ds.length) return;
-  let lo = Math.min(...ds.map(n => n.l), L.vao, L.sl, giaHien), hi = Math.max(...ds.map(n => n.h), L.vao, L.sl, giaHien);
+  const soNen = Math.max(20, Math.floor((w - 70) / 9)), ds = S().nen.slice(-soNen); if (!ds.length) return;
+  let lo = Math.min(...ds.map(n => n.l), L.vao, L.sl, S().hien), hi = Math.max(...ds.map(n => n.h), L.vao, L.sl, S().hien);
   const dem = (hi - lo) * 0.08 || 1; lo -= dem; hi += dem;
   const Y = v => 10 + (hi - v) / (hi - lo) * (h - 26), bw = (w - 76) / soNen;
   ds.forEach((n, i) => {
@@ -254,18 +289,18 @@ function veA() {
     c.beginPath(); c.moveTo(x, Y(n.h)); c.lineTo(x, Y(n.l)); c.stroke();
     const y1 = Y(Math.max(n.o, n.c)), y2 = Y(Math.min(n.o, n.c)); c.fillRect(x - bw * 0.35, y1, bw * 0.7, Math.max(1, y2 - y1));
   });
-  duongNgang(c, w, Y(L.sl), "#d70015", "SL " + so(L.sl, 1), true);
-  duongNgang(c, w, Y(L.vao), "#0a84ff", "Vào " + so(L.vao, 1), true);
-  if (L.tp <= hi && L.tp >= lo) duongNgang(c, w, Y(L.tp), "#1a7f45", (tpGia ? "2R " : "TP ") + so(L.tp, 1), true);
-  duongNgang(c, w, Y(giaHien), cssv("--chu") || "#1d1d1f", so(giaHien, 1), false);
+  duongNgang(c, w, Y(L.sl), "#d70015", "SL " + sg(L.sl), true);
+  duongNgang(c, w, Y(L.vao), "#0a84ff", "Vào " + sg(L.vao), true);
+  if (L.tp <= hi && L.tp >= lo) duongNgang(c, w, Y(L.tp), "#1a7f45", (tpGia ? "2R " : "TP ") + sg(L.tp), true);
+  duongNgang(c, w, Y(S().hien), cssv("--chu") || "#1d1d1f", so(S().hien, 1), false);
   c.fillStyle = cssv("--mo"); c.font = "10px -apple-system, Helvetica, sans-serif"; c.fillText("nến 1 phút · nến cuối chạy theo từng nhịp giá", 6, h - 4);
 }
 function veD() {
   const cv = $("cvD"); if (!cv) return; const [c, w, h] = chuanCanvas(cv);
   c.clearRect(0, 0, w, h);
   const tu = (L.tvao || L.t || 0) - 5 * 60;
-  let ds = nen.filter(n => n.t >= tu); if (ds.length < 10) ds = nen.slice(-60); if (!ds.length) return;
-  const diem = ds.map(n => n.c); diem[diem.length - 1] = giaHien;
+  let ds = S().nen.filter(n => n.t >= tu); if (ds.length < 10) ds = S().nen.slice(-60); if (!ds.length) return;
+  const diem = ds.map(n => n.c); diem[diem.length - 1] = S().hien;
   let lo = Math.min(...diem, L.sl, L.tp, L.vao), hi = Math.max(...diem, L.sl, L.tp, L.vao);
   const dem = (hi - lo) * 0.05; lo -= dem; hi += dem;
   const Y = v => 8 + (hi - v) / (hi - lo) * (h - 30), X = i => 4 + i / Math.max(1, diem.length - 1) * (w - 20);
@@ -274,14 +309,14 @@ function veD() {
   c.fillStyle = cssv("--xanhnhat"); c.fillRect(0, Math.min(yV, yTp), w, Math.abs(yTp - yV));
   c.strokeStyle = cssv("--chu"); c.lineWidth = 2.2; c.lineJoin = "round"; c.beginPath();
   diem.forEach((v, i) => i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v))); c.stroke();
-  const xe = X(diem.length - 1), ye = Y(giaHien), lai = (giaHien - L.vao) * huong >= 0;
+  const xe = X(diem.length - 1), ye = Y(S().hien), lai = (S().hien - L.vao) * huong >= 0;
   const nhip = (Math.sin(Date.now() / 250) + 1) / 2;
   c.fillStyle = lai ? "rgba(26,127,69,.25)" : "rgba(215,0,21,.25)"; c.beginPath(); c.arc(xe, ye, 6 + nhip * 6, 0, 7); c.fill();
   c.fillStyle = lai ? "#1a7f45" : "#d70015"; c.beginPath(); c.arc(xe, ye, 5, 0, 7); c.fill();
   c.font = "bold 11px -apple-system, Helvetica, sans-serif";
-  c.fillStyle = "#d70015"; c.fillText("SL " + so(L.sl, 1), 8, ySl + (ySl < yV ? 14 : -5));
-  c.fillStyle = "#0a84ff"; c.fillText("Vào " + so(L.vao, 1), 8, yV - 5);
-  c.fillStyle = "#1a7f45"; c.fillText((tpGia ? "mốc 2R " : "TP ") + so(L.tp, 1), 8, yTp + (yTp > yV ? -5 : 14));
+  c.fillStyle = "#d70015"; c.fillText("SL " + sg(L.sl), 8, ySl + (ySl < yV ? 14 : -5));
+  c.fillStyle = "#0a84ff"; c.fillText("Vào " + sg(L.vao), 8, yV - 5);
+  c.fillStyle = "#1a7f45"; c.fillText((tpGia ? "mốc 2R " : "TP ") + sg(L.tp), 8, yTp + (yTp > yV ? -5 : 14));
   c.fillStyle = cssv("--mo"); c.font = "10px -apple-system, Helvetica, sans-serif";
   const g = t => new Date(t * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
   c.fillText(g(ds[0].t), 4, h - 6); c.textAlign = "right"; c.fillText("bây giờ", w - 4, h - 6); c.textAlign = "left";
@@ -291,13 +326,13 @@ function veB() {
   const top = 20, bot = 310, x = 120, bw = 44;
   const caoNhat = Math.max(L.sl, L.tp), thapNhat = Math.min(L.sl, L.tp);
   const Y = v => top + (caoNhat - v) / (caoNhat - thapNhat) * (bot - top);
-  const yV = Y(L.vao), ySl = Y(L.sl), yTp = Y(L.tp), p = Math.max(thapNhat, Math.min(caoNhat, giaHien)), yP = Y(p);
+  const yV = Y(L.vao), ySl = Y(L.sl), yTp = Y(L.tp), p = Math.max(thapNhat, Math.min(caoNhat, S().hien)), yP = Y(p);
   const s = tinh(L.vao);
   sv.innerHTML = `
     <rect x="${x}" y="${Math.min(yV, ySl)}" width="${bw}" height="${Math.abs(ySl - yV)}" fill="var(--donhat)"/>
     <rect x="${x}" y="${Math.min(yV, yTp)}" width="${bw}" height="${Math.abs(yTp - yV)}" fill="var(--xanhnhat)"/>
     <rect x="${x}" y="${top}" width="${bw}" height="${bot - top}" fill="none" stroke="var(--vien)"/>
-    ${[[ySl, "#d70015", "SL " + so(L.sl, 1), dau(s.slLo)], [yV, "#0a84ff", "Vào " + so(L.vao, 1), ""], [yTp, "#1a7f45", (tpGia ? "2R " : "TP ") + so(L.tp, 1), dau(s.tpLai)]]
+    ${[[ySl, "#d70015", "SL " + sg(L.sl), dau(s.slLo)], [yV, "#0a84ff", "Vào " + sg(L.vao), ""], [yTp, "#1a7f45", (tpGia ? "2R " : "TP ") + sg(L.tp), dau(s.tpLai)]]
       .map(([y, m, a, b]) => `<line x1="${x - 8}" x2="${x + bw + 8}" y1="${y}" y2="${y}" stroke="${m}" stroke-width="3"/>
         <text x="${x - 12}" y="${y + 4}" font-size="13" font-weight="700" text-anchor="end" fill="${m}">${a}</text>
         <text x="${x - 12}" y="${y + 19}" font-size="10" text-anchor="end" fill="${m}">${b}</text>`).join("")}
@@ -306,29 +341,29 @@ function veB() {
     <g transform="translate(0 ${yP})">
       <polygon points="${x + bw + 2},0 ${x + bw + 18},-10 ${x + bw + 18},10" fill="var(--chu)"/>
       <rect x="${x + bw + 18}" y="-14" width="96" height="28" rx="6" fill="var(--chu)"/>
-      <text x="${x + bw + 66}" y="5" font-size="14" font-weight="700" text-anchor="middle" fill="var(--nen)">${so(giaHien, 1)}</text>
+      <text x="${x + bw + 66}" y="5" font-size="14" font-weight="700" text-anchor="middle" fill="var(--nen)">${so(S().hien, 1)}</text>
     </g>`;
 }
 function veC() {
   const sv = $("svC"); if (!sv) return;
-  const s = tinh(giaHien), cx = 170, cy = 165, r = 120;
+  const s = tinh(S().hien), cx = 170, cy = 165, r = 120;
   const goc = (s.phanTp >= 0 ? s.phanTp : -s.phanSl) * 90;                 // + về TP (phải), − về SL (trái)
   const rad = goc * Math.PI / 180, nx = cx + (r - 14) * Math.sin(rad), ny = cy - (r - 14) * Math.cos(rad);
   sv.innerHTML = `
     <path d="M${cx - r} ${cy} A${r} ${r} 0 0 1 ${cx} ${cy - r}" fill="none" stroke="#f4a6a6" stroke-width="24"/>
     <path d="M${cx} ${cy - r} A${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="#9fdcb5" stroke-width="24"/>
     <line x1="${cx}" y1="${cy - r - 14}" x2="${cx}" y2="${cy - r + 14}" stroke="#0a84ff" stroke-width="3"/>
-    <text x="${cx}" y="${cy - r - 20}" font-size="12" font-weight="700" text-anchor="middle" fill="#0a84ff">Vào ${so(L.vao, 1)}</text>
-    <text x="${cx - r}" y="${cy + 24}" font-size="12" font-weight="700" text-anchor="middle" fill="#d70015">SL ${so(L.sl, 1)}</text>
-    <text x="${cx + r}" y="${cy + 24}" font-size="12" font-weight="700" text-anchor="middle" fill="#1a7f45">${tpGia ? "2R" : "TP"} ${so(L.tp, 1)}</text>
+    <text x="${cx}" y="${cy - r - 20}" font-size="12" font-weight="700" text-anchor="middle" fill="#0a84ff">Vào ${sg(L.vao)}</text>
+    <text x="${cx - r}" y="${cy + 24}" font-size="12" font-weight="700" text-anchor="middle" fill="#d70015">SL ${sg(L.sl)}</text>
+    <text x="${cx + r}" y="${cy + 24}" font-size="12" font-weight="700" text-anchor="middle" fill="#1a7f45">${tpGia ? "2R" : "TP"} ${sg(L.tp)}</text>
     <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="var(--chu)" stroke-width="5" stroke-linecap="round"/>
     <circle cx="${cx}" cy="${cy}" r="11" fill="var(--chu)"/>
     <text x="${cx}" y="${cy + 44}" font-size="13" text-anchor="middle" fill="var(--mo)">${s.phanTp >= 0 ? "đi được " + Math.round(s.phanTp * 100) + "% đường tới " + (tpGia ? "mốc 2R" : "TP") : "đã đi " + Math.round(s.phanSl * 100) + "% đường về SL"}</text>`;
 }
 let veLan = 0;
 function ve(ngay) {
-  if (!hopLe || !isFinite(giaHien)) return;
-  if (isFinite(giaMoi)) giaHien += (giaMoi - giaHien) * 0.25;               // trượt mượt tới giá mới
+  if (!hopLe || !isFinite(S().hien)) return;
+  if (isFinite(S().gia)) Object.values(SAN).forEach(x => { if (isFinite(x.gia)) x.hien = isFinite(x.hien) ? x.hien + (x.gia - x.hien) * 0.25 : x.gia; });               // trượt mượt tới giá mới
   veB(); veC(); veA(); veD();
 }
 (function vong() { ve(); requestAnimationFrame(vong); })();
@@ -340,11 +375,21 @@ if (!hopLe) {
   $("theChieu").textContent = L.mua ? "MUA" : "BÁN"; $("theChieu").style.background = L.mua ? "#30a46c" : "#e5484d";
   $("ten").textContent = (L.ten || ("#" + L.id)) + (L.kho ? " · khô" : " · thật");
   if (TG) TG.setHeaderColor && TG.setHeaderColor("secondary_bg_color");
-  $("ghichu").innerHTML = `Chỉ xem: trang này không đặt, không huỷ lệnh, không có số dư.<br>
-    Khối lượng ${L.kl} · lãi/lỗ tính đã trừ phí đóng 0,02%${tpGia ? " · nhóm không cho TP nên vẽ mốc 2R (gấp đôi khoảng cắt lỗ)" : ""}.<br>
-    Trạng thái lệnh là lúc bot gửi nút; khớp / chạm SL bot vẫn nhắn có chuông.`;
+  function ghiChu() {
+    $("ghichu").innerHTML = `Chỉ xem: trang này không đặt, không huỷ lệnh, không có số dư.<br>
+      Sàn ${TEN_SAN[san]} · khối lượng ${L.kl} · lãi/lỗ ${PHI_RA ? "đã trừ phí đóng " + (PHI_RA * 100).toFixed(2).replace(".", ",") + "%" : "chưa phí (Lighter không thu phí)"}${tpGia ? " · không có TP nên vẽ mốc 2R (gấp đôi khoảng cắt lỗ)" : ""}.<br>
+      Trạng thái lệnh là lúc bot gửi nút; khớp / chạm SL bot vẫn nhắn có chuông.`;
+  }
+  const veChuyen = () => document.querySelectorAll("#chuyen button").forEach(b => b.classList.toggle("dang", b.dataset.s === san));
+  if (coSan("mexc") && coSan("lighter")) {
+    $("chuyen").style.display = "flex"; veChuyen();
+    document.querySelectorAll("#chuyen button").forEach(b => b.onclick = () => { chonSan(b.dataset.s); veChuyen(); ghiChu(); capNhatChu(); dungKieu(); });
+  }
+  ghiChu();
   napKieu(dungKieu);
-  noiMexc(); napLichSu();
+  if (coSan("mexc")) noiMexc();
+  if (coSan("lighter")) noiLighter();
+  napLichSu();
 }
 </script>
 </body>
