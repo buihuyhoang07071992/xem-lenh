@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Lệnh vàng · trực tiếp</title>
+<!-- Mini App Telegram «Xem trực tiếp» (anh duyệt 4 kiểu A·B·C·D, 30/11/2026).
+     CHỈ XEM: không có khoá, không số dư, không đặt/huỷ lệnh. Số Vào/SL/TP đến từ phần sau dấu # của đường dẫn nút bot.
+     Giá trực tiếp: MEXC WebSocket (XAU_USDT). Lịch sử nến: Binance XAUUSDT (cho phép trang web đọc), dời theo lệch với MEXC. -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --nen:#fff; --chu:#1d1d1f; --mo:#6e6e73; --o:#f5f5f7; --vien:#e5e5ea; --do:#d70015; --dodam:#b00012; --donhat:#fde8e8;
+          --xanh:#1a7f45; --xanhnhat:#e3f6ea; --lam:#0a84ff; --lamnhat:#e8f0fe; --cam:#b25b00; }
+  @media (prefers-color-scheme: dark) { :root { --nen:#111113; --chu:#f2f2f7; --mo:#9a9aa0; --o:#1c1c1f; --vien:#2c2c30;
+          --donhat:#3a1416; --xanhnhat:#11301f; --lamnhat:#10243f; } }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--nen); color:var(--chu); font:15px -apple-system, "SF Pro Text", Helvetica, sans-serif; }
+  .khung { max-width:480px; margin:0 auto; padding:12px 14px 40px; }
+  .dau { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .ten { font-weight:700; font-size:16px; }
+  .the { display:inline-block; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:700; color:#fff; }
+  .nutcd { border:0; background:var(--o); color:var(--chu); border-radius:10px; padding:7px 10px; font-size:14px; }
+  .song { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--xanh); margin-top:10px; }
+  .cham { width:8px; height:8px; border-radius:50%; background:var(--xanh); animation:nhap 1.2s infinite; }
+  .song.mat { color:var(--do); } .song.mat .cham { background:var(--do); animation:none; }
+  @keyframes nhap { 50% { opacity:.25; } }
+  .gia { font-size:42px; font-weight:800; letter-spacing:-.5px; transition:color .25s; font-variant-numeric:tabular-nums; }
+  .hang { display:flex; align-items:baseline; justify-content:space-between; }
+  .lai { font-size:24px; font-weight:800; font-variant-numeric:tabular-nums; text-align:right; }
+  .phu { font-size:12px; color:var(--mo); }
+  .tt { margin:12px 0; padding:11px 14px; border-radius:12px; font-weight:700; font-size:15px; }
+  .o2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .o { background:var(--o); border-radius:10px; padding:10px 12px; }
+  .o b { display:block; font-size:19px; margin-top:4px; font-variant-numeric:tabular-nums; }
+  canvas { width:100%; display:block; border-radius:10px; background:var(--o); touch-action:pan-y; }
+  .kieu { margin-top:14px; } .kieu h3 { margin:0 0 6px; font-size:13px; color:var(--mo); font-weight:600; }
+  .ghichu { font-size:11px; color:var(--mo); margin-top:16px; line-height:1.5; }
+  .loi { background:var(--donhat); color:var(--dodam); padding:12px; border-radius:10px; margin-top:20px; }
+  /* bảng cài đặt */
+  .mo { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:flex-end; z-index:9; }
+  .mo.hien { display:flex; }
+  .bang { background:var(--nen); width:100%; max-width:480px; margin:0 auto; border-radius:18px 18px 0 0; padding:16px 16px 28px; }
+  .bang h2 { margin:0 0 4px; font-size:17px; }
+  .chon { display:flex; align-items:center; gap:10px; padding:12px; border:2px solid var(--vien); border-radius:12px; margin-top:8px; }
+  .chon.dang { border-color:var(--lam); background:var(--lamnhat); }
+  .chon i { font-style:normal; font-size:22px; width:30px; text-align:center; }
+  .chon small { display:block; color:var(--mo); font-size:12px; }
+</style>
+</head>
+<body>
+<div class="khung" id="app">
+  <div class="dau">
+    <div><span class="the" id="theChieu">—</span> <span class="ten" id="ten">Lệnh</span></div>
+    <button class="nutcd" id="nutCd">⚙︎ Kiểu xem</button>
+  </div>
+  <div class="song" id="song"><span class="cham"></span><span id="songChu">đang nối giá MEXC…</span></div>
+  <div class="hang">
+    <div class="gia" id="gia">—</div>
+    <div><div class="lai" id="lai">—</div><div class="phu" id="laiPhu" style="text-align:right"></div></div>
+  </div>
+  <div class="phu" id="giaPhu"></div>
+  <div class="tt" id="tt">—</div>
+  <div id="cacKieu"></div>
+  <div class="o2">
+    <div class="o"><span class="phu" id="oTpTen">Chạm TP được</span><b id="oTp" style="color:var(--xanh)">—</b></div>
+    <div class="o"><span class="phu">Chạm SL mất</span><b id="oSl" style="color:var(--do)">—</b></div>
+  </div>
+  <div class="ghichu" id="ghichu"></div>
+</div>
+
+<div class="mo" id="mo"><div class="bang">
+  <h2>Kiểu xem</h2><div class="phu">Chọn một lần, lần sau mở lệnh nào cũng theo kiểu này.</div>
+  <div id="dsChon"></div>
+</div></div>
+
+<script>
+"use strict";
+const TG = window.Telegram && Telegram.WebApp;
+if (TG) { TG.ready(); TG.expand(); }
+
+// ---------- đọc lệnh từ đường dẫn (#c=ban&v=3665.5&sl=3677&tp=&kl=0.0818&id=5&tt=cho_khop&kho=1&t=epoch) ----------
+const q = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+const L = {
+  id: q.id || "", ten: q.ten || "", mua: (q.c || "").startsWith("mua"),
+  vao: parseFloat(q.v), sl: parseFloat(q.sl), tp: parseFloat(q.tp), kl: parseFloat(q.kl) || 0,
+  tt: q.tt || "cho_khop", kho: q.kho === "1", t: parseInt(q.t) || 0, tvao: parseInt(q.tv) || 0,
+};
+const hopLe = isFinite(L.vao) && isFinite(L.sl) && L.vao !== L.sl;
+const tpGia = !isFinite(L.tp);                                    // nhóm hay không cho TP → lấy mốc 2R để vẽ
+if (tpGia && hopLe) L.tp = L.vao + (L.vao - L.sl) * 2;
+const huong = L.mua ? 1 : -1;
+const PHI_RA = 0.0002;
+
+const $ = id => document.getElementById(id);
+const so = (x, k = 2) => isFinite(x) ? x.toFixed(k).replace(".", ",") : "—";
+const dau = x => (x >= 0 ? "+" : "−") + so(Math.abs(x));
+const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---------- cài đặt kiểu xem (Telegram CloudStorage, dự phòng localStorage) ----------
+const KIEU = [
+  { k: "A", i: "🕯️", ten: "A · Nến + đường kẻ", mt: "biểu đồ nến 1 phút như trên sàn" },
+  { k: "B", i: "📏", ten: "B · Thước dọc", mt: "con trỏ giá trượt giữa SL và TP" },
+  { k: "C", i: "⏱️", ten: "C · Đồng hồ kim", mt: "kim nghiêng về SL hay TP" },
+  { k: "D", i: "📈", ten: "D · Đường giá + vùng màu", mt: "đường giá từ lúc vào, nền đỏ lỗ / xanh lãi" },
+  { k: "BD", i: "🧩", ten: "B + D ghép", mt: "thước ở trên, đường giá ở dưới" },
+  { k: "ALL", i: "🗂️", ten: "Tất cả", mt: "cả 4 kiểu, cuộn xuống để xem" },
+];
+let kieu = "BD";
+function luuKieu(k) { kieu = k; try { localStorage.setItem("kieu", k); } catch (e) {} if (TG && TG.CloudStorage) TG.CloudStorage.setItem("kieu", k); dungKieu(); }
+function napKieu(xong) {
+  try { kieu = localStorage.getItem("kieu") || kieu; } catch (e) {}
+  if (TG && TG.CloudStorage && TG.isVersionAtLeast && TG.isVersionAtLeast("6.9"))
+    TG.CloudStorage.getItem("kieu", (e, v) => { if (!e && v) kieu = v; xong(); });
+  else xong();
+}
+function veBangChon() {
+  $("dsChon").innerHTML = KIEU.map(x => `<div class="chon ${x.k === kieu ? "dang" : ""}" data-k="${x.k}"><i>${x.i}</i><div><b>${x.ten}</b><small>${x.mt}</small></div></div>`).join("");
+  $("dsChon").querySelectorAll(".chon").forEach(el => el.onclick = () => { luuKieu(el.dataset.k); $("mo").classList.remove("hien"); });
+}
+$("nutCd").onclick = () => { veBangChon(); $("mo").classList.add("hien"); };
+$("mo").onclick = e => { if (e.target.id === "mo") $("mo").classList.remove("hien"); };
+
+// ---------- khung các kiểu ----------
+const HTML = {
+  A: `<div class="kieu"><h3>🕯️ Nến 1 phút</h3><canvas id="cvA" height="260"></canvas></div>`,
+  B: `<div class="kieu"><h3>📏 Thước dọc</h3><svg id="svB" viewBox="0 0 340 330" width="100%"></svg></div>`,
+  C: `<div class="kieu"><h3>⏱️ Đồng hồ kim</h3><svg id="svC" viewBox="0 0 340 210" width="100%"></svg></div>`,
+  D: `<div class="kieu"><h3>📈 Đường giá từ lúc vào</h3><canvas id="cvD" height="240"></canvas></div>`,
+};
+function dungKieu() {
+  const ds = kieu === "BD" ? ["B", "D"] : kieu === "ALL" ? ["B", "C", "D", "A"] : [kieu];
+  $("cacKieu").innerHTML = ds.map(k => HTML[k] || "").join("");
+  ve(true);
+}
+
+// ---------- dữ liệu giá ----------
+let giaMoi = NaN, giaHien = NaN, giaTruoc = NaN, tMoi = 0, nguon = "";
+let lech = 0;                    // MEXC − Binance, để dời nến lịch sử về thang MEXC
+const nen = [];                  // {t (giây, đầu phút), o,h,l,c} theo thang MEXC
+let binanceCuoi = NaN;
+
+function nhanGia(p, tu) {
+  if (!isFinite(p)) return;
+  if (tu === "mexc" && isFinite(binanceCuoi) && nen.length && !nen.daDoi) { lech = p - binanceCuoi; nen.forEach(n => { n.o += lech; n.h += lech; n.l += lech; n.c += lech; }); nen.daDoi = true; }
+  giaTruoc = giaMoi; giaMoi = p; tMoi = Date.now(); nguon = tu;
+  if (!isFinite(giaHien)) giaHien = p;
+  const phut = Math.floor(Date.now() / 60000) * 60;
+  const cuoi = nen[nen.length - 1];
+  if (cuoi && cuoi.t === phut) { cuoi.h = Math.max(cuoi.h, p); cuoi.l = Math.min(cuoi.l, p); cuoi.c = p; }
+  else { nen.push({ t: phut, o: cuoi ? cuoi.c : p, h: p, l: p, c: p }); if (nen.length > 1500) nen.shift(); }
+  capNhatChu();
+}
+
+async function napLichSu() {
+  const tu = Math.max((L.tvao || L.t || 0), Math.floor(Date.now() / 1000) - 6 * 3600) - 15 * 60;
+  const batDau = Math.max(tu, Math.floor(Date.now() / 1000) - 24 * 3600);
+  try {
+    const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval=1m&startTime=${batDau * 1000}&limit=1500`);
+    const d = await r.json();
+    const ds = d.map(k => ({ t: k[0] / 1000, o: +k[1], h: +k[2], l: +k[3], c: +k[4] }));
+    binanceCuoi = ds.length ? ds[ds.length - 1].c : NaN;
+    const daCo = nen.splice(0);
+    ds.forEach(n => nen.push(n));
+    if (isFinite(giaMoi)) { lech = giaMoi - binanceCuoi; nen.forEach(n => { n.o += lech; n.h += lech; n.l += lech; n.c += lech; }); nen.daDoi = true; }
+    daCo.forEach(n => { const c = nen[nen.length - 1]; if (c && c.t === n.t) { c.h = Math.max(c.h, n.h); c.l = Math.min(c.l, n.l); c.c = n.c; } else if (!c || n.t > c.t) nen.push(n); });
+    ve(true);
+  } catch (e) { /* không có lịch sử thì vẽ từ lúc mở trang */ }
+}
+
+let ws, wsDung = false, hongMexc = 0;
+function noiMexc() {
+  try { ws = new WebSocket("wss://contract.mexc.com/edge"); } catch (e) { return noiDuPhong(); }
+  let ping;
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ method: "sub.deal", param: { symbol: "XAU_USDT" } }));
+    ws.send(JSON.stringify({ method: "sub.ticker", param: { symbol: "XAU_USDT" } }));
+    ping = setInterval(() => ws.readyState === 1 && ws.send('{"method":"ping"}'), 15000);
+  };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.channel === "push.deal" && m.data) { const ds = Array.isArray(m.data) ? m.data : [m.data]; ds.forEach(x => nhanGia(+x.p, "mexc")); }
+    else if (m.channel === "push.ticker" && m.data) nhanGia(+m.data.lastPrice, "mexc");
+  };
+  ws.onclose = () => { clearInterval(ping); if (wsDung) return; hongMexc++; if (hongMexc >= 3) noiDuPhong(); else setTimeout(noiMexc, 1500); };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+}
+function noiDuPhong() {                    // MEXC không cho nối từ trang này → giá Binance + lệch đã đo
+  const b = new WebSocket("wss://fstream.binance.com/ws/xauusdt@aggTrade");
+  b.onmessage = ev => { const m = JSON.parse(ev.data); nhanGia(+m.p + lech, "binance"); };
+  b.onclose = () => setTimeout(noiDuPhong, 2000);
+}
+
+// ---------- số và trạng thái ----------
+function tinh(p) {
+  const laiTho = (p - L.vao) * L.kl * huong;
+  return {
+    laiTho, phi: p * L.kl * PHI_RA,
+    tpLai: (L.tp - L.vao) * L.kl * huong - L.tp * L.kl * PHI_RA,
+    slLo: (L.sl - L.vao) * L.kl * huong - L.sl * L.kl * PHI_RA,
+    toiTp: Math.abs(L.tp - p), toiSl: Math.abs(L.sl - p), cachVao: L.vao - p,
+    phanTp: Math.max(-1, Math.min(1, (p - L.vao) * huong / Math.abs(L.tp - L.vao))),     // 0 = vào, 1 = TP
+    phanSl: Math.max(0, Math.min(1, (L.vao - p) * huong / Math.abs(L.vao - L.sl))),       // 0 = vào, 1 = SL
+  };
+}
+function capNhatChu() {
+  const p = giaMoi; if (!isFinite(p)) return;
+  const s = tinh(p), dangChay = L.tt === "chay";
+  const len = isFinite(giaTruoc) && p > giaTruoc, xuong = isFinite(giaTruoc) && p < giaTruoc;
+  $("gia").textContent = so(p);
+  $("gia").style.color = len ? cssv("--xanh") : xuong ? cssv("--do") : cssv("--chu");
+  $("giaPhu").textContent = `giá ${nguon === "mexc" ? "MEXC" : "Binance (đã dời theo MEXC)"} · ${new Date().toLocaleTimeString("vi-VN")}`;
+  if (dangChay) {
+    $("lai").textContent = dau(s.laiTho - s.phi); $("lai").style.color = s.laiTho - s.phi >= 0 ? cssv("--xanh") : cssv("--do");
+    $("laiPhu").textContent = "USDT sau phí đóng";
+  } else { $("lai").textContent = "—"; $("lai").style.color = cssv("--mo"); $("laiPhu").textContent = "chưa vào lệnh"; }
+  const tt = $("tt");
+  if (L.tt === "chay") {
+    const gan = s.toiSl < Math.abs(L.vao - L.sl) * 0.25;
+    tt.textContent = `${gan ? "⚠️ GẦN SL" : "▶ ĐANG CHẠY"} · tới TP ${so(s.toiTp, 1)} · tới SL ${so(s.toiSl, 1)}`;
+    const lo = (p - L.vao) * huong < 0;
+    tt.style.background = cssv(gan || lo ? "--donhat" : "--xanhnhat"); tt.style.color = cssv(gan || lo ? "--dodam" : "--xanh");
+  } else if (L.tt === "cho_khop" || L.tt === "hoi_vao") {
+    tt.textContent = `⏳ ${L.tt === "hoi_vao" ? "CHỜ ANH TRẢ LỜI" : "CHỜ KHỚP"} · vào ${so(L.vao, 1)} · còn cách ${so(Math.abs(s.cachVao), 1)} ${s.cachVao > 0 ? "↑" : "↓"}`;
+    tt.style.background = cssv("--lamnhat"); tt.style.color = cssv("--lam");
+  } else { tt.textContent = "Lệnh đã xong · " + L.tt; tt.style.background = cssv("--o"); tt.style.color = cssv("--mo"); }
+  $("oTp").textContent = dau(s.tpLai); $("oSl").textContent = dau(s.slLo);
+  $("oTpTen").textContent = tpGia ? "Tới mốc 2R được" : "Chạm TP được";
+  $("song").className = "song"; $("songChu").textContent = "TRỰC TIẾP · " + (nguon === "mexc" ? "MEXC" : "Binance dự phòng");
+}
+setInterval(() => { if (tMoi && Date.now() - tMoi > 8000) { $("song").className = "song mat"; $("songChu").textContent = "mất giá " + Math.round((Date.now() - tMoi) / 1000) + " giây — đang nối lại"; } }, 1000);
+
+// ---------- vẽ ----------
+function chuanCanvas(cv) {
+  const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.height / (cv._r || 1);
+  if (!cv._r || cv._w !== w) { cv._r = r; cv._w = w; cv.style.height = h + "px"; cv.width = w * r; cv.height = h * r; }
+  const c = cv.getContext("2d"); c.setTransform(r, 0, 0, r, 0, 0); return [c, w, h];
+}
+function duongNgang(c, w, y, mau, chu, net) {
+  c.save(); c.strokeStyle = mau; c.lineWidth = 1.5; if (net) c.setLineDash([6, 4]);
+  c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); c.restore();
+  c.font = "bold 11px -apple-system, Helvetica, sans-serif"; const tw = c.measureText(chu).width + 10;
+  c.fillStyle = mau; c.beginPath(); c.roundRect(w - tw - 4, y - 9, tw, 18, 4); c.fill();
+  c.fillStyle = "#fff"; c.fillText(chu, w - tw + 1, y + 4);
+}
+function veA() {
+  const cv = $("cvA"); if (!cv) return; const [c, w, h] = chuanCanvas(cv);
+  c.clearRect(0, 0, w, h);
+  const soNen = Math.max(20, Math.floor((w - 70) / 9)), ds = nen.slice(-soNen); if (!ds.length) return;
+  let lo = Math.min(...ds.map(n => n.l), L.vao, L.sl, giaHien), hi = Math.max(...ds.map(n => n.h), L.vao, L.sl, giaHien);
+  const dem = (hi - lo) * 0.08 || 1; lo -= dem; hi += dem;
+  const Y = v => 10 + (hi - v) / (hi - lo) * (h - 26), bw = (w - 76) / soNen;
+  ds.forEach((n, i) => {
+    const x = 4 + i * bw + bw / 2, xanh = n.c >= n.o; c.strokeStyle = c.fillStyle = xanh ? "#30a46c" : "#e5484d";
+    c.beginPath(); c.moveTo(x, Y(n.h)); c.lineTo(x, Y(n.l)); c.stroke();
+    const y1 = Y(Math.max(n.o, n.c)), y2 = Y(Math.min(n.o, n.c)); c.fillRect(x - bw * 0.35, y1, bw * 0.7, Math.max(1, y2 - y1));
+  });
+  duongNgang(c, w, Y(L.sl), "#d70015", "SL " + so(L.sl, 1), true);
+  duongNgang(c, w, Y(L.vao), "#0a84ff", "Vào " + so(L.vao, 1), true);
+  if (L.tp <= hi && L.tp >= lo) duongNgang(c, w, Y(L.tp), "#1a7f45", (tpGia ? "2R " : "TP ") + so(L.tp, 1), true);
+  duongNgang(c, w, Y(giaHien), cssv("--chu") || "#1d1d1f", so(giaHien, 1), false);
+  c.fillStyle = cssv("--mo"); c.font = "10px -apple-system, Helvetica, sans-serif"; c.fillText("nến 1 phút · nến cuối chạy theo từng nhịp giá", 6, h - 4);
+}
+function veD() {
+  const cv = $("cvD"); if (!cv) return; const [c, w, h] = chuanCanvas(cv);
+  c.clearRect(0, 0, w, h);
+  const tu = (L.tvao || L.t || 0) - 5 * 60;
+  let ds = nen.filter(n => n.t >= tu); if (ds.length < 10) ds = nen.slice(-60); if (!ds.length) return;
+  const diem = ds.map(n => n.c); diem[diem.length - 1] = giaHien;
+  let lo = Math.min(...diem, L.sl, L.tp, L.vao), hi = Math.max(...diem, L.sl, L.tp, L.vao);
+  const dem = (hi - lo) * 0.05; lo -= dem; hi += dem;
+  const Y = v => 8 + (hi - v) / (hi - lo) * (h - 30), X = i => 4 + i / Math.max(1, diem.length - 1) * (w - 20);
+  const yV = Y(L.vao), ySl = Y(L.sl), yTp = Y(L.tp);
+  c.fillStyle = cssv("--donhat"); c.fillRect(0, Math.min(yV, ySl), w, Math.abs(ySl - yV));
+  c.fillStyle = cssv("--xanhnhat"); c.fillRect(0, Math.min(yV, yTp), w, Math.abs(yTp - yV));
+  c.strokeStyle = cssv("--chu"); c.lineWidth = 2.2; c.lineJoin = "round"; c.beginPath();
+  diem.forEach((v, i) => i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v))); c.stroke();
+  const xe = X(diem.length - 1), ye = Y(giaHien), lai = (giaHien - L.vao) * huong >= 0;
+  const nhip = (Math.sin(Date.now() / 250) + 1) / 2;
+  c.fillStyle = lai ? "rgba(26,127,69,.25)" : "rgba(215,0,21,.25)"; c.beginPath(); c.arc(xe, ye, 6 + nhip * 6, 0, 7); c.fill();
+  c.fillStyle = lai ? "#1a7f45" : "#d70015"; c.beginPath(); c.arc(xe, ye, 5, 0, 7); c.fill();
+  c.font = "bold 11px -apple-system, Helvetica, sans-serif";
+  c.fillStyle = "#d70015"; c.fillText("SL " + so(L.sl, 1), 8, ySl + (ySl < yV ? 14 : -5));
+  c.fillStyle = "#0a84ff"; c.fillText("Vào " + so(L.vao, 1), 8, yV - 5);
+  c.fillStyle = "#1a7f45"; c.fillText((tpGia ? "mốc 2R " : "TP ") + so(L.tp, 1), 8, yTp + (yTp > yV ? -5 : 14));
+  c.fillStyle = cssv("--mo"); c.font = "10px -apple-system, Helvetica, sans-serif";
+  const g = t => new Date(t * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  c.fillText(g(ds[0].t), 4, h - 6); c.textAlign = "right"; c.fillText("bây giờ", w - 4, h - 6); c.textAlign = "left";
+}
+function veB() {
+  const sv = $("svB"); if (!sv) return;
+  const top = 20, bot = 310, x = 120, bw = 44;
+  const caoNhat = Math.max(L.sl, L.tp), thapNhat = Math.min(L.sl, L.tp);
+  const Y = v => top + (caoNhat - v) / (caoNhat - thapNhat) * (bot - top);
+  const yV = Y(L.vao), ySl = Y(L.sl), yTp = Y(L.tp), p = Math.max(thapNhat, Math.min(caoNhat, giaHien)), yP = Y(p);
+  const s = tinh(L.vao);
+  sv.innerHTML = `
+    <rect x="${x}" y="${Math.min(yV, ySl)}" width="${bw}" height="${Math.abs(ySl - yV)}" fill="var(--donhat)"/>
+    <rect x="${x}" y="${Math.min(yV, yTp)}" width="${bw}" height="${Math.abs(yTp - yV)}" fill="var(--xanhnhat)"/>
+    <rect x="${x}" y="${top}" width="${bw}" height="${bot - top}" fill="none" stroke="var(--vien)"/>
+    ${[[ySl, "#d70015", "SL " + so(L.sl, 1), dau(s.slLo)], [yV, "#0a84ff", "Vào " + so(L.vao, 1), ""], [yTp, "#1a7f45", (tpGia ? "2R " : "TP ") + so(L.tp, 1), dau(s.tpLai)]]
+      .map(([y, m, a, b]) => `<line x1="${x - 8}" x2="${x + bw + 8}" y1="${y}" y2="${y}" stroke="${m}" stroke-width="3"/>
+        <text x="${x - 12}" y="${y + 4}" font-size="13" font-weight="700" text-anchor="end" fill="${m}">${a}</text>
+        <text x="${x - 12}" y="${y + 19}" font-size="10" text-anchor="end" fill="${m}">${b}</text>`).join("")}
+    <text x="${x + bw / 2}" y="${(yV + ySl) / 2}" font-size="10" text-anchor="middle" fill="var(--dodam)" transform="rotate(-90 ${x + bw / 2} ${(yV + ySl) / 2})">VÙNG LỖ</text>
+    <text x="${x + bw / 2}" y="${(yV + yTp) / 2}" font-size="10" text-anchor="middle" fill="var(--xanh)" transform="rotate(-90 ${x + bw / 2} ${(yV + yTp) / 2})">VÙNG LÃI</text>
+    <g transform="translate(0 ${yP})">
+      <polygon points="${x + bw + 2},0 ${x + bw + 18},-10 ${x + bw + 18},10" fill="var(--chu)"/>
+      <rect x="${x + bw + 18}" y="-14" width="96" height="28" rx="6" fill="var(--chu)"/>
+      <text x="${x + bw + 66}" y="5" font-size="14" font-weight="700" text-anchor="middle" fill="var(--nen)">${so(giaHien, 1)}</text>
+    </g>`;
+}
+function veC() {
+  const sv = $("svC"); if (!sv) return;
+  const s = tinh(giaHien), cx = 170, cy = 165, r = 120;
+  const goc = (s.phanTp >= 0 ? s.phanTp : -s.phanSl) * 90;                 // + về TP (phải), − về SL (trái)
+  const rad = goc * Math.PI / 180, nx = cx + (r - 14) * Math.sin(rad), ny = cy - (r - 14) * Math.cos(rad);
+  sv.innerHTML = `
+    <path d="M${cx - r} ${cy} A${r} ${r} 0 0 1 ${cx} ${cy - r}" fill="none" stroke="#f4a6a6" stroke-width="24"/>
+    <path d="M${cx} ${cy - r} A${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="#9fdcb5" stroke-width="24"/>
+    <line x1="${cx}" y1="${cy - r - 14}" x2="${cx}" y2="${cy - r + 14}" stroke="#0a84ff" stroke-width="3"/>
+    <text x="${cx}" y="${cy - r - 20}" font-size="12" font-weight="700" text-anchor="middle" fill="#0a84ff">Vào ${so(L.vao, 1)}</text>
+    <text x="${cx - r}" y="${cy + 24}" font-size="12" font-weight="700" text-anchor="middle" fill="#d70015">SL ${so(L.sl, 1)}</text>
+    <text x="${cx + r}" y="${cy + 24}" font-size="12" font-weight="700" text-anchor="middle" fill="#1a7f45">${tpGia ? "2R" : "TP"} ${so(L.tp, 1)}</text>
+    <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="var(--chu)" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="${cx}" cy="${cy}" r="11" fill="var(--chu)"/>
+    <text x="${cx}" y="${cy + 44}" font-size="13" text-anchor="middle" fill="var(--mo)">${s.phanTp >= 0 ? "đi được " + Math.round(s.phanTp * 100) + "% đường tới " + (tpGia ? "mốc 2R" : "TP") : "đã đi " + Math.round(s.phanSl * 100) + "% đường về SL"}</text>`;
+}
+let veLan = 0;
+function ve(ngay) {
+  if (!hopLe || !isFinite(giaHien)) return;
+  if (isFinite(giaMoi)) giaHien += (giaMoi - giaHien) * 0.25;               // trượt mượt tới giá mới
+  veB(); veC(); veA(); veD();
+}
+(function vong() { ve(); requestAnimationFrame(vong); })();
+
+// ---------- khởi động ----------
+if (!hopLe) {
+  $("app").innerHTML = `<div class="loi">Không đọc được số lệnh trong đường dẫn. Anh mở lại từ nút «📈 Xem trực tiếp» trong chat bot.</div>`;
+} else {
+  $("theChieu").textContent = L.mua ? "MUA" : "BÁN"; $("theChieu").style.background = L.mua ? "#30a46c" : "#e5484d";
+  $("ten").textContent = (L.ten || ("#" + L.id)) + (L.kho ? " · khô" : " · thật");
+  if (TG) TG.setHeaderColor && TG.setHeaderColor("secondary_bg_color");
+  $("ghichu").innerHTML = `Chỉ xem: trang này không đặt, không huỷ lệnh, không có số dư.<br>
+    Khối lượng ${L.kl} · lãi/lỗ tính đã trừ phí đóng 0,02%${tpGia ? " · nhóm không cho TP nên vẽ mốc 2R (gấp đôi khoảng cắt lỗ)" : ""}.<br>
+    Trạng thái lệnh là lúc bot gửi nút; khớp / chạm SL bot vẫn nhắn có chuông.`;
+  napKieu(dungKieu);
+  noiMexc(); napLichSu();
+}
+</script>
+</body>
+</html>
