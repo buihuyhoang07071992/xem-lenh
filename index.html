@@ -87,6 +87,14 @@ if (TG) { TG.ready(); TG.expand(); }
 // ---------- đọc lệnh từ đường dẫn ----------
 // MEXC: #c=ban&v=3665.5&sl=3677&tp=&kl=0.0818&tt=chay&tv=epoch  ·  Lighter (thêm): &lv=3660.95&lsl=3672.45&ltp=&lkl=0.0614&ltt=chay&ltv=epoch
 const q = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+// 01/12: bấm tai thỏ → tg://resolve?domain=bot&startapp=<mã> mở thẳng Mini App chính; số lệnh nằm trong mã (base64url của chuỗi #c=…&lv=…)
+try {
+  const sp = (TG && TG.initDataUnsafe && TG.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("tgWebAppStartParam") || q.tgWebAppStartParam;
+  if (sp && sp !== "x") {
+    const b = atob(sp.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((sp.length + 3) % 4));
+    Object.assign(q, Object.fromEntries(new URLSearchParams(b)));
+  }
+} catch (e) {}
 const so_ = x => parseFloat(String(x ?? "").replace(",", "."));
 const LS = {
   mexc:    { vao: so_(q.v),  sl: so_(q.sl),  tp: so_(q.tp),  kl: so_(q.kl) || 0,  tt: q.tt || "cho_khop",  tvao: parseInt(q.tv) || 0,  phi: 0.0002, kho: q.kho === "1" },
