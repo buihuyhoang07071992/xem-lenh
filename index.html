@@ -247,6 +247,13 @@ function tinh(p) {
 }
 function capNhatChu() {
   const p = S().gia; if (!isFinite(p)) return;
+  // 01/12 21:07 anh chụp: #16 đã khớp mà Mini App vẫn «CHỜ KHỚP» — trạng thái nằm cứng trong đường dẫn (nút/thẻ mở lúc lệnh còn chờ,
+  // hoặc Telegram giữ trang cũ). Lệnh GIỚI HẠN mà giá đã chạm/qua giá vào thì coi là đã khớp, đổi sang «đang chạy» và giữ luôn.
+  const x = LS[san];
+  if (x.tt === "cho_khop" && isFinite(x.vao) && (L.mua ? p <= x.vao : p >= x.vao)) {
+    x.tt = "chay"; x.khopGia = true; if (!x.tvao) x.tvao = Math.floor(Date.now() / 1000);
+    L.tt = "chay"; L.tvao = x.tvao;
+  }
   const s = tinh(p), dangChay = L.tt === "chay";
   const len = isFinite(S().truoc) && p > S().truoc, xuong = isFinite(S().truoc) && p < S().truoc;
   $("gia").textContent = so(p);
@@ -259,7 +266,7 @@ function capNhatChu() {
   const tt = $("tt");
   if (L.tt === "chay") {
     const gan = s.toiSl < Math.abs(L.vao - L.sl) * 0.25;
-    tt.textContent = `${gan ? "⚠️ GẦN SL" : "▶ ĐANG CHẠY"} · tới TP ${so(s.toiTp, 1)} · tới SL ${so(s.toiSl, 1)}`;
+    tt.textContent = `${gan ? "⚠️ GẦN SL" : "▶ ĐANG CHẠY"}${LS[san].khopGia ? " (giá đã chạm giá vào)" : ""} · tới TP ${so(s.toiTp, 1)} · tới SL ${so(s.toiSl, 1)}`;
     const lo = (p - L.vao) * huong < 0;
     tt.style.background = cssv(gan || lo ? "--donhat" : "--xanhnhat"); tt.style.color = cssv(gan || lo ? "--dodam" : "--xanh");
   } else if (L.tt === "cho_khop" || L.tt === "hoi_vao") {
